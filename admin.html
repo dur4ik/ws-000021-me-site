@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>me. — кабинет</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1c1215);--ink:light-dark(#2b1b20,#fbeef1);--soft:light-dark(#7a5c64,#d9b8c0);--pink:light-dark(#f7d6dc,#3a2028);--blush:light-dark(#fdf1f3,#26181c);--rose:light-dark(#c9506d,#f08aa2);--line:light-dark(#efd2d8,#4a2c34);--err:light-dark(#b3261e,#ff8a80)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif}
+header{background:var(--pink);padding:16px max(5vw,16px)}
+header .in,main{max-width:900px;margin:0 auto}
+header .in{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{font-weight:700;font-size:24px;letter-spacing:-.03em;text-decoration:none;color:inherit}
+.logo span{color:var(--rose)}
+main{padding:32px max(5vw,16px) 64px}
+h1{font-weight:300;font-size:clamp(32px,5vw,48px);letter-spacing:-.03em;line-height:1.05;margin:0 0 24px}
+button{font:inherit;cursor:pointer}
+.btn{min-height:46px;padding:0 22px;border-radius:999px;border:0;background:var(--ink);color:var(--bg);font-weight:600;font-size:15px}
+.btn.line{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+.btn.rose{background:var(--rose);color:#fff}
+.btn.danger{background:transparent;color:var(--err);border:1.5px solid currentColor}
+.btn[disabled]{opacity:.55;cursor:default}
+.btn:focus-visible,.tab:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--rose);outline-offset:2px}
+.login{max-width:380px;margin:8vh auto 0;background:var(--blush);border-radius:28px;padding:32px}
+.login h1{font-size:36px}
+label{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
+input,textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:16px;padding:12px 16px}
+textarea{min-height:110px;resize:vertical}
+.login .btn{width:100%;margin-top:16px}
+.err{color:var(--err);font-size:14px;min-height:1.4em;margin:10px 0 0}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px}
+.tab{min-height:44px;padding:0 18px;border-radius:999px;border:1.5px solid var(--line);background:transparent;color:var(--ink);font-weight:600}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tab b{display:inline-block;min-width:22px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--rose);color:#fff;font-size:13px}
+.list{display:grid;gap:16px}
+.q{background:var(--blush);border-radius:24px;padding:22px}
+.q .meta{font-size:13px;color:var(--soft);margin-bottom:6px}
+.q .text{font-size:18px;font-weight:600;margin:0 0 14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.q .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.q .note{font-size:13px;margin-top:8px;min-height:1.2em;color:var(--soft)}
+.empty{color:var(--soft);background:var(--blush);border-radius:24px;padding:28px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="in"><a class="logo" href="/">me<span>.</span></a><button class="btn line" id="logout" hidden>выйти</button></div></header>
+
+<main>
+  <form class="login" id="loginForm" hidden>
+    <h1>кабинет эксперта</h1>
+    <label for="pw">Пароль</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <button class="btn" type="submit" id="loginBtn">войти</button>
+    <p class="err" id="loginErr" role="alert"></p>
+  </form>
+
+  <section id="panel" hidden>
+    <h1>вопросы ко мне</h1>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="list" id="list"></div>
+  </section>
+</main>
+
+<script>
+{
+  const TABS=[{id:'new',label:'Новые'},{id:'published',label:'Опубликованные'},{id:'hidden',label:'Скрытые'}];
+  let current='new',counts={};
+  const $=id=>document.getElementById(id);
+  const el=(tag,props={},kids=[])=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids);return n};
+  const fmt=d=>{try{return new Date(d).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}catch(e){return d}};
+
+  async function api(path,opts={}){
+    const r=await fetch(path,{credentials:'same-origin',headers:{'Content-Type':'application/json'},...opts});
+    if(r.status===401){showLogin();throw new Error('Нужно войти')}
+    let data=null;try{data=await r.json()}catch(e){}
+    if(!r.ok)throw new Error((data&&data.detail&&typeof data.detail==='string')?data.detail:'Ошибка '+r.status);
+    return data;
+  }
+
+  function showLogin(){$('panel').hidden=true;$('logout').hidden=true;$('loginForm').hidden=false;$('pw').focus()}
+  function showPanel(){$('loginForm').hidden=true;$('panel').hidden=false;$('logout').hidden=false;load()}
+
+  function renderTabs(){
+    $('tabs').replaceChildren(...TABS.map(t=>{
+      const b=el('button',{className:'tab',type:'button',textContent:t.label});
+      b.setAttribute('role','tab');b.setAttribute('aria-selected',String(t.id===current));
+      if(t.id==='new'&&counts.new)b.append(el('b',{textContent:counts.new}));
+      else if(t.id!=='new')b.append(document.createTextNode(' '+(counts[t.id]||0)));
+      b.addEventListener('click',()=>{current=t.id;load()});
+      return b;
+    }));
+  }
+
+  function card(q){
+    const ta=el('textarea',{value:q.answer||'',placeholder:'Ваш уверенный экспертный ответ…',maxLength:4000});
+    ta.id='a'+q.id;
+    const note=el('div',{className:'note'});
+    const actions=el('div',{className:'actions'});
+    const act=async(fn,okText)=>{
+      for(const b of actions.querySelectorAll('button'))b.disabled=true;
+      note.style.color='';note.textContent='сохраняю…';
+      try{await fn();note.textContent=okText;await load()}
+      catch(e){note.style.color='var(--err)';note.textContent=e.message}
+      finally{for(const b of actions.querySelectorAll('button'))b.disabled=false}
+    };
+    const post=(url,body)=>api(url,{method:'POST',body:JSON.stringify(body)});
+
+    const pub=el('button',{className:'btn rose',type:'button',textContent:q.status==='published'?'сохранить ответ':'опубликовать ответ'});
+    pub.onclick=()=>{if(!ta.value.trim()){note.style.color='var(--err)';note.textContent='Сначала напишите ответ';ta.focus();return}act(()=>post(`/api/admin/questions/${q.id}/answer`,{answer:ta.value,publish:true}),'Опубликовано')};
+    actions.append(pub);
+
+    if(q.status!=='published'){
+      const draft=el('button',{className:'btn line',type:'button',textContent:'сохранить черновик'});
+      draft.onclick=()=>act(()=>post(`/api/admin/questions/${q.id}/answer`,{answer:ta.value,publish:false}),'Черновик сохранён');
+      actions.append(draft);
+    }
+    if(q.status!=='hidden'){
+      const hide=el('button',{className:'btn line',type:'button',textContent:'скрыть'});
+      hide.onclick=()=>act(()=>post(`/api/admin/questions/${q.id}/status`,{status:'hidden'}),'Скрыто');
+      actions.append(hide);
+    }else{
+      const back=el('button',{className:'btn line',type:'button',textContent:'вернуть в новые'});
+      back.onclick=()=>act(()=>post(`/api/admin/questions/${q.id}/status`,{status:'new'}),'Возвращено');
+      actions.append(back);
+    }
+    const del=el('button',{className:'btn danger',type:'button',textContent:'удалить'});
+    let armed=false;
+    del.onclick=()=>{
+      if(!armed){armed=true;del.textContent='точно удалить?';setTimeout(()=>{armed=false;del.textContent='удалить'},4000);return}
+      act(()=>api(`/api/admin/questions/${q.id}`,{method:'DELETE'}),'Удалено');
+    };
+    actions.append(del);
+
+    const lab=el('label',{textContent:'Ответ',htmlFor:ta.id});
+    return el('article',{className:'q'},[
+      el('div',{className:'meta',textContent:(q.name||'Аноним')+' · '+fmt(q.created_at)}),
+      el('p',{className:'text',textContent:q.text}),
+      lab,ta,actions,note
+    ]);
+  }
+
+  async function load(){
+    try{
+      const data=await api('/api/admin/questions?status='+current);
+      counts=data.counts;renderTabs();
+      const empty={new:'Новых вопросов нет. Самое время что-нибудь проанализировать.',published:'Пока ничего не опубликовано.',hidden:'Скрытых вопросов нет.'};
+      $('list').replaceChildren(...(data.items.length?data.items.map(card):[el('p',{className:'empty',textContent:empty[current]})]));
+    }catch(e){if(e.message!=='Нужно войти')$('list').replaceChildren(el('p',{className:'empty',textContent:e.message}))}
+  }
+
+  $('loginForm').addEventListener('submit',async e=>{
+    e.preventDefault();$('loginErr').textContent='';$('loginBtn').disabled=true;
+    try{await api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('pw').value})});$('pw').value='';showPanel()}
+    catch(err){$('loginErr').textContent=err.message==='Нужно войти'?'Неверный пароль':err.message;$('loginForm').hidden=false}
+    finally{$('loginBtn').disabled=false}
+  });
+  $('logout').addEventListener('click',async()=>{try{await api('/api/admin/logout',{method:'POST'})}catch(e){}showLogin()});
+
+  fetch('/api/admin/me',{credentials:'same-origin'}).then(r=>r.ok?showPanel():showLogin()).catch(showLogin);
+}
+</script>
+</body>
+</html>
