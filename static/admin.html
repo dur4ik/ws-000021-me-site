@@ -42,11 +42,22 @@ textarea{min-height:110px;resize:vertical}
 .q .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .q .note{font-size:13px;margin-top:8px;min-height:1.2em;color:var(--soft)}
 .empty{color:var(--soft);background:var(--blush);border-radius:24px;padding:28px}
+.top{display:flex;gap:8px;flex-wrap:wrap}
+.top .btn[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.box{max-width:420px;background:var(--blush);border-radius:28px;padding:32px}
+.first{margin:6vh auto 0}
+.box p.sub{color:var(--soft);margin:-8px 0 20px}
+.box label{margin-top:14px}
+.box .hint{font-size:13px;color:var(--soft);margin-top:4px}
+.box .btn{width:100%;margin-top:18px}
+.ok{color:var(--rose);font-weight:600;font-size:14px;min-height:1.4em;margin:10px 0 0}
+.settings h2{font-weight:600;font-size:22px;margin:0 0 6px}
+.settings .row{display:flex;gap:12px;flex-wrap:wrap;align-items:start}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<header><div class="in"><a class="logo" href="/">me<span>.</span></a><button class="btn line" id="logout" hidden>выйти</button></div></header>
+<header><div class="in"><a class="logo" href="/">me<span>.</span></a><nav class="top" id="topnav" hidden><button class="btn line" id="toQuestions" type="button">вопросы</button><button class="btn line" id="toSettings" type="button">настройки</button><button class="btn line" id="logout" type="button">выйти</button></nav></div></header>
 
 <main>
   <form class="login" id="loginForm" hidden>
@@ -56,6 +67,37 @@ textarea{min-height:110px;resize:vertical}
     <button class="btn" type="submit" id="loginBtn">войти</button>
     <p class="err" id="loginErr" role="alert"></p>
   </form>
+
+  <form class="box first" id="firstForm" hidden novalidate>
+    <h1>создайте свой пароль</h1>
+    <p class="sub">Вы впервые вошли в личный кабинет. Для вашей безопасности установите новый пароль.</p>
+    <label for="fNew">Новый пароль</label>
+    <input id="fNew" type="password" autocomplete="new-password" minlength="12" required>
+    <div class="hint">Минимум 12 символов</div>
+    <label for="fRep">Повторите пароль</label>
+    <input id="fRep" type="password" autocomplete="new-password" required>
+    <button class="btn" type="submit" id="fBtn">сохранить пароль и войти</button>
+    <p class="err" id="fErr" role="alert"></p>
+    <p class="hint">После сохранения временный пароль станет недействительным.</p>
+  </form>
+
+  <section class="settings" id="settings" hidden>
+    <h1>настройки</h1>
+    <form class="box" id="pwForm" novalidate>
+      <h2>Сменить пароль</h2>
+      <p class="sub" style="margin:0 0 4px">После смены вы останетесь в кабинете, а на других устройствах нужно будет войти заново.</p>
+      <label for="sCur">Текущий пароль</label>
+      <input id="sCur" type="password" autocomplete="current-password" required>
+      <label for="sNew">Новый пароль</label>
+      <input id="sNew" type="password" autocomplete="new-password" minlength="12" required>
+      <div class="hint">Минимум 12 символов</div>
+      <label for="sRep">Повторите новый пароль</label>
+      <input id="sRep" type="password" autocomplete="new-password" required>
+      <button class="btn" type="submit" id="sBtn">сохранить пароль</button>
+      <p class="err" id="sErr" role="alert"></p>
+      <p class="ok" id="sOk" role="status"></p>
+    </form>
+  </section>
 
   <section id="panel" hidden>
     <h1>вопросы ко мне</h1>
@@ -74,14 +116,24 @@ textarea{min-height:110px;resize:vertical}
 
   async function api(path,opts={}){
     const r=await fetch(path,{credentials:'same-origin',headers:{'Content-Type':'application/json'},...opts});
-    if(r.status===401){showLogin();throw new Error('Нужно войти')}
+    if(r.status===401&&!path.endsWith('/password')){showLogin();throw new Error('Нужно войти')}
+    if(r.status===403){showFirst();throw new Error('Нужно войти')}
     let data=null;try{data=await r.json()}catch(e){}
     if(!r.ok)throw new Error((data&&data.detail&&typeof data.detail==='string')?data.detail:'Ошибка '+r.status);
     return data;
   }
 
-  function showLogin(){$('panel').hidden=true;$('logout').hidden=true;$('loginForm').hidden=false;$('pw').focus()}
-  function showPanel(){$('loginForm').hidden=true;$('panel').hidden=false;$('logout').hidden=false;load()}
+  const VIEWS=['loginForm','firstForm','panel','settings'];
+  function view(id){
+    for(const v of VIEWS)$(v).hidden=v!==id;
+    $('topnav').hidden=!(id==='panel'||id==='settings');
+    $('toQuestions').toggleAttribute('aria-current',id==='panel');if(id==='panel')$('toQuestions').setAttribute('aria-current','page');
+    $('toSettings').toggleAttribute('aria-current',id==='settings');if(id==='settings')$('toSettings').setAttribute('aria-current','page');
+  }
+  function showLogin(){view('loginForm');$('pw').focus()}
+  function showFirst(){view('firstForm');$('fNew').focus()}
+  function showPanel(){view('panel');load()}
+  function showSettings(){view('settings');$('sErr').textContent='';$('sOk').textContent=''}
 
   function renderTabs(){
     $('tabs').replaceChildren(...TABS.map(t=>{
@@ -153,13 +205,44 @@ textarea{min-height:110px;resize:vertical}
 
   $('loginForm').addEventListener('submit',async e=>{
     e.preventDefault();$('loginErr').textContent='';$('loginBtn').disabled=true;
-    try{await api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('pw').value})});$('pw').value='';showPanel()}
+    try{const d=await api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('pw').value})});$('pw').value='';d.must_change?showFirst():showPanel()}
     catch(err){$('loginErr').textContent=err.message==='Нужно войти'?'Неверный пароль':err.message;$('loginForm').hidden=false}
     finally{$('loginBtn').disabled=false}
   });
   $('logout').addEventListener('click',async()=>{try{await api('/api/admin/logout',{method:'POST'})}catch(e){}showLogin()});
 
-  fetch('/api/admin/me',{credentials:'same-origin'}).then(r=>r.ok?showPanel():showLogin()).catch(showLogin);
+  $('toQuestions').addEventListener('click',showPanel);
+  $('toSettings').addEventListener('click',showSettings);
+
+  async function changePw(body,errEl,btn){
+    errEl.textContent='';btn.disabled=true;
+    try{await api('/api/admin/password',{method:'POST',body:JSON.stringify(body)});return true}
+    catch(e){errEl.textContent=e.message==='Нужно войти'?'Сессия истекла, войдите заново':e.message;return false}
+    finally{btn.disabled=false}
+  }
+  const localCheck=(n,r,errEl)=>{
+    if(n.length<12){errEl.textContent='Пароль должен быть не короче 12 символов';return false}
+    if(n!==r){errEl.textContent='Пароли не совпадают';return false}
+    return true;
+  };
+  $('firstForm').addEventListener('submit',async e=>{
+    e.preventDefault();$('fErr').textContent='';
+    const n=$('fNew').value,r=$('fRep').value;
+    if(!localCheck(n,r,$('fErr')))return;
+    if(await changePw({new:n,repeat:r},$('fErr'),$('fBtn'))){$('fNew').value=$('fRep').value='';showPanel()}
+  });
+  $('pwForm').addEventListener('submit',async e=>{
+    e.preventDefault();$('sErr').textContent='';$('sOk').textContent='';
+    const n=$('sNew').value,r=$('sRep').value;
+    if(!$('sCur').value){$('sErr').textContent='Введите текущий пароль';return}
+    if(!localCheck(n,r,$('sErr')))return;
+    if(await changePw({current:$('sCur').value,new:n,repeat:r},$('sErr'),$('sBtn'))){$('pwForm').reset();$('sOk').textContent='Пароль изменён'}
+  });
+
+  fetch('/api/admin/me',{credentials:'same-origin'}).then(async r=>{
+    if(!r.ok)return showLogin();
+    const d=await r.json();d.must_change?showFirst():showPanel();
+  }).catch(showLogin);
 }
 </script>
 </body>

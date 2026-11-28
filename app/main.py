@@ -26,6 +26,7 @@ SITE_URL = os.getenv("SITE_URL", "")
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 db.init()
+auth.reset_if_requested()
 
 
 # ---------- защита от спама: простой лимит по IP в памяти ----------
@@ -107,9 +108,28 @@ def ask(q: QuestionIn, request: Request):
 
 
 # ---------- кабинет ----------
-def require_admin(request: Request) -> None:
-    if not auth.verify_token(request.cookies.get(auth.COOKIE_NAME)):
+def session(request: Request) -> dict:
+    s = auth.read_token(request.cookies.get(auth.COOKIE_NAME))
+    if not s:
         raise HTTPException(401, "Нужно войти")
+    return s
+
+
+def require_admin(s: dict = Depends(session)) -> dict:
+    if s["temp"]:
+        raise HTTPException(403, "Сначала установите свой пароль")
+    return s
+
+
+def _set_cookie(response: Response, temp: bool) -> None:
+    response.set_cookie(
+        auth.COOKIE_NAME,
+        auth.make_token(temp),
+        max_age=auth.SESSION_TTL,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="strict",
+    )
 
 
 class LoginIn(BaseModel):
@@ -119,17 +139,11 @@ class LoginIn(BaseModel):
 @app.post("/api/admin/login")
 def login(body: LoginIn, request: Request, response: Response):
     rate_limit("login:" + client_ip(request), limit=10, window=900)
-    if not auth.check_password(body.password):
+    kind = auth.check_login(body.password)
+    if not kind:
         raise HTTPException(401, "Неверный пароль")
-    response.set_cookie(
-        auth.COOKIE_NAME,
-        auth.make_token(),
-        max_age=auth.SESSION_TTL,
-        httponly=True,
-        secure=COOKIE_SECURE,
-        samesite="strict",
-    )
-    return {"ok": True}
+    _set_cookie(response, temp=(kind == "temp"))
+    return {"ok": True, "must_change": kind == "temp"}
 
 
 @app.post("/api/admin/logout")
@@ -138,9 +152,30 @@ def logout(response: Response):
     return {"ok": True}
 
 
-@app.get("/api/admin/me", dependencies=[Depends(require_admin)])
-def me():
-    return {"ok": True, "counts": db.counts()}
+@app.get("/api/admin/me")
+def me(s: dict = Depends(session)):
+    if s["temp"]:
+        return {"ok": True, "must_change": True}
+    return {"ok": True, "must_change": False, "counts": db.counts()}
+
+
+class PasswordIn(BaseModel):
+    current: str = Field("", max_length=200)
+    new: str = Field(..., max_length=200)
+    repeat: str = Field(..., max_length=200)
+
+
+@app.post("/api/admin/password")
+def change_password(body: PasswordIn, request: Request, response: Response, s: dict = Depends(session)):
+    rate_limit("pw:" + client_ip(request), limit=10, window=900)
+    if not s["temp"] and not auth.check_current(body.current):
+        raise HTTPException(400, "Текущий пароль указан неверно")
+    err = auth.validate_new(body.new, body.repeat)
+    if err:
+        raise HTTPException(422, err)
+    auth.set_password(body.new)          # временный пароль и старые сессии больше не работают
+    _set_cookie(response, temp=False)    # текущее устройство остаётся в кабинете
+    return {"ok": True}
 
 
 @app.get("/api/admin/questions", dependencies=[Depends(require_admin)])

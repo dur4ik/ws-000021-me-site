@@ -31,6 +31,27 @@ def init() -> None:
             )"""
         )
         c.execute("CREATE INDEX IF NOT EXISTS ix_q_status ON questions(status)")
+        c.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+
+
+def get_setting(key: str, default: str | None = None) -> str | None:
+    with _lock, _conn() as c:
+        r = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return r["value"] if r else default
+
+
+def set_settings(**values: str) -> None:
+    with _lock, _conn() as c:
+        c.executemany(
+            "INSERT INTO settings(key, value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            list(values.items()),
+        )
+
+
+def delete_settings(*keys: str) -> None:
+    with _lock, _conn() as c:
+        c.executemany("DELETE FROM settings WHERE key=?", [(k,) for k in keys])
 
 
 def _now() -> str:
